@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#064e3b">
+  <title>Sri Maatha Pharmacy</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-512.png">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background-color: #064e3b; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    iframe { width: 100%; height: 100%; border: none; display: block; }
+
+    #topScannerModal {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      background: #0f172a;
+      color: #fff;
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+    }
+    .scanner-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: max(14px, env(safe-area-inset-top)) 16px 14px;
+      background: #020617;
+    }
+    .scanner-btn-close {
+      background: #ef4444;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .scanner-btn-flash {
+      background: #334155;
+      color: #facc15;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 800;
+      font-size: 15px;
+      display: none;
+      margin-right: 8px;
+      cursor: pointer;
+    }
+    #topQrReader {
+      flex: 1;
+      width: 100%;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #topQrReader video {
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+    }
+    .scanner-hint {
+      padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+      text-align: center;
+      font-size: 15px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: #1e293b;
+    }
+    #topScannerStatus {
+      color: #38bdf8;
+      font-weight: 800;
+      margin-top: 6px;
+      font-size: 14.5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="topScannerModal">
+    <div class="scanner-top">
+      <span style="font-weight:800; font-size:17px;">📷 Live Auto-Scanner</span>
+      <div>
+        <button type="button" id="topFlashBtn" class="scanner-btn-flash" onclick="toggleTopFlash()">🔦 Flash</button>
+        <button type="button" class="scanner-btn-close" onclick="closeTopScanner()">✕ Close</button>
+      </div>
+    </div>
+    <div id="topQrReader"></div>
+    <div class="scanner-hint">
+      Hold medicine box/strip 4–6 inches away. Scans automatically.
+      <div id="topScannerStatus">Starting rear camera...</div>
+    </div>
+  </div>
+
+  <!-- PASTE YOUR NEW SRI MAATHA PHARMACY APPS SCRIPT /EXEC URL BELOW -->
+  <iframe 
+    id="posFrame"
+    src="YOUR_NEW_APPS_SCRIPT_WEB_APP_URL_HERE" 
+    allow="camera *; microphone; clipboard-read; clipboard-write"
+    allowfullscreen>
+  </iframe>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js');
+      });
+    }
+
+    let topQr = null;
+    let topTorchOn = false;
+    let topScanLocked = false;
+
+    window.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'OPEN_TOP_SCANNER') {
+        if (event.source) {
+          try { event.source.postMessage({ type: 'TOP_SCANNER_ACK' }, '*'); } catch (e) {}
+        }
+        startTopScanner();
+      }
+    });
+
+    async function startTopScanner() {
+      topScanLocked = false;
+      topTorchOn = false;
+      const modal = document.getElementById('topScannerModal');
+      const statusEl = document.getElementById('topScannerStatus');
+      const flashBtn = document.getElementById('topFlashBtn');
+
+      flashBtn.style.display = 'none';
+      flashBtn.textContent = '🔦 Flash';
+      statusEl.textContent = 'Starting rear camera...';
+      modal.style.display = 'flex';
+
+      try {
+        if (topQr) {
+          try { await topQr.stop(); } catch (e) {}
+          try { topQr.clear(); } catch (e) {}
+          topQr = null;
+        }
+
+        topQr = new Html5Qrcode('topQrReader', {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.DATA_MATRIX,
+            Html5QrcodeSupportedFormats.QR_CODE
+          ],
+          verbose: false
+        });
+
+        await topQr.start(
+          { facingMode: 'environment' },
+          {
+            fps: 15,
+            qrbox: { width: 260, height: 140 },
+            experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+          },
+          async (decodedText) => {
+            if (topScanLocked) return;
+            topScanLocked = true;
+            const cleanCode = String(decodedText || '').trim();
+            await closeTopScanner();
+            const frame = document.getElementById('posFrame');
+            if (cleanCode && frame && frame.contentWindow) {
+              frame.contentWindow.postMessage({ type: 'TOP_BARCODE_RESULT', code: cleanCode }, '*');
+            }
+          },
+          () => {}
+        );
+
+        statusEl.textContent = 'Live scanning active — point at barcode';
+        try {
+          const caps = topQr.getRunningTrackCameraCapabilities();
+          if (caps && caps.torchFeature && caps.torchFeature().isSupported()) {
+            flashBtn.style.display = 'inline-block';
+          }
+        } catch (e) {}
+      } catch (err) {
+        statusEl.innerHTML = '<span style="color:#f87171;">Camera error: ' + (err.message || err) + '</span>';
+      }
+    }
+
+    async function closeTopScanner() {
+      const modal = document.getElementById('topScannerModal');
+      if (topQr) {
+        try { await topQr.stop(); } catch (e) {}
+        try { topQr.clear(); } catch (e) {}
+        topQr = null;
+      }
+      topTorchOn = false;
+      modal.style.display = 'none';
+    }
+
+    async function toggleTopFlash() {
+      if (!topQr) return;
+      try {
+        topTorchOn = !topTorchOn;
+        await topQr.applyVideoConstraints({ advanced: [{ torch: topTorchOn }] });
+        document.getElementById('topFlashBtn').textContent = topTorchOn ? '🔦 On' : '🔦 Flash';
+      } catch (e) {}
+    }
+  </script>
+</body>
+</html>
